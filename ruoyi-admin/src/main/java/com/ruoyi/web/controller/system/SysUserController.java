@@ -28,6 +28,7 @@ import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.common.utils.poi.ExcelUtil;
 import com.ruoyi.system.service.ISysDeptService;
+import com.ruoyi.framework.web.service.TokenService;
 import com.ruoyi.system.service.ISysPostService;
 import com.ruoyi.system.service.ISysRoleService;
 import com.ruoyi.system.service.ISysUserService;
@@ -45,10 +46,13 @@ public class SysUserController extends BaseController
     private ISysUserService userService;
 
     @Autowired
-    private ISysRoleService roleService;
+    private ISysDeptService deptService;
 
     @Autowired
-    private ISysDeptService deptService;
+    private ISysRoleService roleService;
+    
+    @Autowired
+    private TokenService tokenService;
 
     @Autowired
     private ISysPostService postService;
@@ -168,7 +172,12 @@ public class SysUserController extends BaseController
             return error("修改用户'" + user.getUserName() + "'失败，邮箱账号已存在");
         }
         user.setUpdateBy(getUsername());
-        return toAjax(userService.updateUser(user));
+        int result = userService.updateUser(user);
+        if (result > 0)
+        {
+            tokenService.refreshUserPermission(user.getUserId());
+        }
+        return toAjax(result);
     }
 
     /**
@@ -212,7 +221,12 @@ public class SysUserController extends BaseController
         userService.checkUserAllowed(user);
         userService.checkUserDataScope(user.getUserId());
         user.setUpdateBy(getUsername());
-        return toAjax(userService.updateUserStatus(user));
+        int result = userService.updateUserStatus(user);
+        if (result > 0)
+        {
+            tokenService.refreshUserPermission(user.getUserId());
+        }
+        return toAjax(result);
     }
 
     /**
@@ -241,6 +255,7 @@ public class SysUserController extends BaseController
         userService.checkUserDataScope(userId);
         roleService.checkRoleDataScope(roleIds);
         userService.insertUserAuth(userId, roleIds);
+        tokenService.refreshUserPermission(userId);
         return success();
     }
 

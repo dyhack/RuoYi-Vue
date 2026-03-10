@@ -1,7 +1,10 @@
 package com.ruoyi.framework.web.service;
 
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import javax.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -11,6 +14,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import com.ruoyi.common.constant.CacheConstants;
 import com.ruoyi.common.constant.Constants;
+import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.core.domain.model.LoginUser;
 import com.ruoyi.common.core.redis.RedisCache;
 import com.ruoyi.common.utils.ServletUtils;
@@ -19,6 +23,8 @@ import com.ruoyi.common.utils.http.UserAgentUtils;
 import com.ruoyi.common.utils.ip.AddressUtils;
 import com.ruoyi.common.utils.ip.IpUtils;
 import com.ruoyi.common.utils.uuid.IdUtils;
+import com.ruoyi.framework.web.service.SysPermissionService;
+import com.ruoyi.system.service.ISysUserService;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
@@ -53,6 +59,12 @@ public class TokenService
 
     @Autowired
     private RedisCache redisCache;
+    
+    @Autowired
+    private ISysUserService userService;
+    
+    @Autowired
+    private SysPermissionService permissionService;
 
     /**
      * 获取用户身份信息
@@ -101,7 +113,21 @@ public class TokenService
         if (StringUtils.isNotEmpty(token))
         {
             String userKey = getTokenKey(token);
+            LoginUser loginUser = redisCache.getCacheObject(userKey);
             redisCache.deleteObject(userKey);
+            
+            // 从反向索引中移除该token
+            if (loginUser != null && loginUser.getUserId() != null)
+            {
+                String userIndexKey = CacheConstants.LOGIN_USER_INDEX_KEY + loginUser.getUserId();
+                redisCache.redisTemplate.opsForSet().remove(userIndexKey, token);
+                // 如果集合为空，删除整个索引键
+                Long size = redisCache.redisTemplate.opsForSet().size(userIndexKey);
+                if (size == null || size == 0)
+                {
+                    redisCache.deleteObject(userIndexKey);
+                }
+            }
         }
     }
 
@@ -117,6 +143,11 @@ public class TokenService
         loginUser.setToken(token);
         setUserAgent(loginUser);
         refreshToken(loginUser);
+
+        // 维护用户ID到token的反向索引，用于权限刷新时快速定位
+        String userIndexKey = CacheConstants.LOGIN_USER_INDEX_KEY + loginUser.getUserId();
+        redisCache.redisTemplate.opsForSet().add(userIndexKey, token);
+        redisCache.expire(userIndexKey, expireTime, TimeUnit.MINUTES);
 
         Map<String, Object> claims = new HashMap<>();
         claims.put(Constants.LOGIN_USER_KEY, token);
@@ -228,5 +259,43 @@ public class TokenService
     private String getTokenKey(String uuid)
     {
         return CacheConstants.LOGIN_TOKEN_KEY + uuid;
+    }
+    
+    /**
+     * 刷新指定用户的所有在线登录缓存权限
+     * 
+     * @param userId 用户ID
+     */
+    public void refreshUserPermission(Long userId)
+    {
+        // 从反向索引中获取该用户的所有在线token
+        String userIndexKey = CacheConstants.LOGIN_USER_INDEX_KEY + userId;
+        Set<String> tokens = redisCache.redisTemplate.opsForSet().members(userIndexKey);
+        
+        if (tokens == null || tokens.isEmpty())
+        {
+            return;
+        }
+        
+        // 重新获取用户最新信息和权限（只查询一次数据库）
+        SysUser user = userService.selectUserById(userId);
+        if (user == null)
+        {
+            return;
+        }
+        
+        // 批量更新所有在线会话的权限
+        for (String token : tokens)
+        {
+            String userKey = getTokenKey(token);
+            LoginUser loginUser = redisCache.getCacheObject(userKey);
+            if (loginUser != null && loginUser.getUserId().equals(userId))
+            {
+                loginUser.setUser(user);
+                loginUser.setPermissions(permissionService.getMenuPermission(user));
+                // 更新缓存
+                refreshToken(loginUser);
+            }
+        }
     }
 }

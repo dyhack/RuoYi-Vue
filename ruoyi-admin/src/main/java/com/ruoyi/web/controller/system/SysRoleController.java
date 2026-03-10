@@ -136,6 +136,14 @@ public class SysRoleController extends BaseController
                 loginUser.setPermissions(permissionService.getMenuPermission(loginUser.getUser()));
                 tokenService.setLoginUser(loginUser);
             }
+            // 刷新所有拥有该角色的在线用户权限
+            SysUser queryUser = new SysUser();
+            queryUser.setRoleId(role.getRoleId());
+            List<SysUser> users = userService.selectAllocatedList(queryUser);
+            for (SysUser user : users)
+            {
+                tokenService.refreshUserPermission(user.getUserId());
+            }
             return success();
         }
         return error("修改角色'" + role.getRoleName() + "'失败，请联系管理员");
@@ -151,7 +159,19 @@ public class SysRoleController extends BaseController
     {
         roleService.checkRoleAllowed(role);
         roleService.checkRoleDataScope(role.getRoleId());
-        return toAjax(roleService.authDataScope(role));
+        int result = roleService.authDataScope(role);
+        if (result > 0)
+        {
+            // 刷新所有拥有该角色的在线用户权限
+            SysUser queryUser = new SysUser();
+            queryUser.setRoleId(role.getRoleId());
+            List<SysUser> users = userService.selectAllocatedList(queryUser);
+            for (SysUser user : users)
+            {
+                tokenService.refreshUserPermission(user.getUserId());
+            }
+        }
+        return toAjax(result);
     }
 
     /**
@@ -165,7 +185,19 @@ public class SysRoleController extends BaseController
         roleService.checkRoleAllowed(role);
         roleService.checkRoleDataScope(role.getRoleId());
         role.setUpdateBy(getUsername());
-        return toAjax(roleService.updateRoleStatus(role));
+        int result = roleService.updateRoleStatus(role);
+        if (result > 0)
+        {
+            // 刷新所有拥有该角色的在线用户权限
+            SysUser queryUser = new SysUser();
+            queryUser.setRoleId(role.getRoleId());
+            List<SysUser> users = userService.selectAllocatedList(queryUser);
+            for (SysUser user : users)
+            {
+                tokenService.refreshUserPermission(user.getUserId());
+            }
+        }
+        return toAjax(result);
     }
 
     /**
@@ -221,7 +253,12 @@ public class SysRoleController extends BaseController
     @PutMapping("/authUser/cancel")
     public AjaxResult cancelAuthUser(@RequestBody SysUserRole userRole)
     {
-        return toAjax(roleService.deleteAuthUser(userRole));
+        int result = roleService.deleteAuthUser(userRole);
+        if (result > 0)
+        {
+            tokenService.refreshUserPermission(userRole.getUserId());
+        }
+        return toAjax(result);
     }
 
     /**
@@ -232,7 +269,15 @@ public class SysRoleController extends BaseController
     @PutMapping("/authUser/cancelAll")
     public AjaxResult cancelAuthUserAll(Long roleId, Long[] userIds)
     {
-        return toAjax(roleService.deleteAuthUsers(roleId, userIds));
+        int result = roleService.deleteAuthUsers(roleId, userIds);
+        if (result > 0)
+        {
+            for (Long userId : userIds)
+            {
+                tokenService.refreshUserPermission(userId);
+            }
+        }
+        return toAjax(result);
     }
 
     /**
@@ -244,7 +289,15 @@ public class SysRoleController extends BaseController
     public AjaxResult selectAuthUserAll(Long roleId, Long[] userIds)
     {
         roleService.checkRoleDataScope(roleId);
-        return toAjax(roleService.insertAuthUsers(roleId, userIds));
+        int result = roleService.insertAuthUsers(roleId, userIds);
+        if (result > 0)
+        {
+            for (Long userId : userIds)
+            {
+                tokenService.refreshUserPermission(userId);
+            }
+        }
+        return toAjax(result);
     }
 
     /**
