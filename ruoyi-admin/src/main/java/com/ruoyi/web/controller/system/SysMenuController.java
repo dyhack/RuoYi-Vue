@@ -2,6 +2,7 @@ package com.ruoyi.web.controller.system;
 
 import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -19,6 +20,7 @@ import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.core.domain.entity.SysMenu;
 import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.common.utils.StringUtils;
+import com.ruoyi.framework.security.event.PermissionChangedEvent;
 import com.ruoyi.system.service.ISysMenuService;
 
 /**
@@ -32,6 +34,9 @@ public class SysMenuController extends BaseController
 {
     @Autowired
     private ISysMenuService menuService;
+
+    @Autowired
+    private ApplicationEventPublisher eventPublisher;
 
     /**
      * 获取菜单列表
@@ -98,7 +103,12 @@ public class SysMenuController extends BaseController
             return error("新增菜单'" + menu.getMenuName() + "'失败，路由名称或地址已存在");
         }
         menu.setCreateBy(getUsername());
-        return toAjax(menuService.insertMenu(menu));
+        int result = menuService.insertMenu(menu);
+        if (result > 0)
+        {
+            eventPublisher.publishEvent(new PermissionChangedEvent(this, PermissionChangedEvent.ChangeType.MENU, menu.getMenuId()));
+        }
+        return toAjax(result);
     }
 
     /**
@@ -126,7 +136,12 @@ public class SysMenuController extends BaseController
             return error("修改菜单'" + menu.getMenuName() + "'失败，路由名称或地址已存在");
         }
         menu.setUpdateBy(getUsername());
-        return toAjax(menuService.updateMenu(menu));
+        int result = menuService.updateMenu(menu);
+        if (result > 0)
+        {
+            eventPublisher.publishEvent(new PermissionChangedEvent(this, PermissionChangedEvent.ChangeType.MENU, menu.getMenuId()));
+        }
+        return toAjax(result);
     }
 
     /**
@@ -145,6 +160,11 @@ public class SysMenuController extends BaseController
         {
             return warn("菜单已分配,不允许删除");
         }
-        return toAjax(menuService.deleteMenuById(menuId));
+        int result = menuService.deleteMenuById(menuId);
+        if (result > 0)
+        {
+            eventPublisher.publishEvent(new PermissionChangedEvent(this, PermissionChangedEvent.ChangeType.MENU, menuId));
+        }
+        return toAjax(result);
     }
 }

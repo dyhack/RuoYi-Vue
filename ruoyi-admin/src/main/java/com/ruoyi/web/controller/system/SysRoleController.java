@@ -3,6 +3,7 @@ package com.ruoyi.web.controller.system;
 import java.util.List;
 import javax.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -24,6 +25,7 @@ import com.ruoyi.common.core.page.TableDataInfo;
 import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.common.utils.poi.ExcelUtil;
+import com.ruoyi.framework.security.event.PermissionChangedEvent;
 import com.ruoyi.framework.web.service.SysPermissionService;
 import com.ruoyi.framework.web.service.TokenService;
 import com.ruoyi.system.domain.SysUserRole;
@@ -54,6 +56,9 @@ public class SysRoleController extends BaseController
 
     @Autowired
     private ISysDeptService deptService;
+
+    @Autowired
+    private ApplicationEventPublisher eventPublisher;
 
     @PreAuthorize("@ss.hasPermi('system:role:list')")
     @GetMapping("/list")
@@ -136,6 +141,8 @@ public class SysRoleController extends BaseController
                 loginUser.setPermissions(permissionService.getMenuPermission(loginUser.getUser()));
                 tokenService.setLoginUser(loginUser);
             }
+            // 发布角色权限变更事件，刷新所有拥有该角色的在线用户权限
+            eventPublisher.publishEvent(new PermissionChangedEvent(this, PermissionChangedEvent.ChangeType.ROLE, role.getRoleId()));
             return success();
         }
         return error("修改角色'" + role.getRoleName() + "'失败，请联系管理员");
@@ -151,7 +158,13 @@ public class SysRoleController extends BaseController
     {
         roleService.checkRoleAllowed(role);
         roleService.checkRoleDataScope(role.getRoleId());
-        return toAjax(roleService.authDataScope(role));
+        int result = roleService.authDataScope(role);
+        if (result > 0)
+        {
+            // 发布角色权限变更事件，刷新所有拥有该角色的在线用户权限
+            eventPublisher.publishEvent(new PermissionChangedEvent(this, PermissionChangedEvent.ChangeType.ROLE, role.getRoleId()));
+        }
+        return toAjax(result);
     }
 
     /**
@@ -221,7 +234,13 @@ public class SysRoleController extends BaseController
     @PutMapping("/authUser/cancel")
     public AjaxResult cancelAuthUser(@RequestBody SysUserRole userRole)
     {
-        return toAjax(roleService.deleteAuthUser(userRole));
+        int result = roleService.deleteAuthUser(userRole);
+        if (result > 0)
+        {
+            // 发布用户权限变更事件，刷新该用户的权限缓存
+            eventPublisher.publishEvent(new PermissionChangedEvent(this, PermissionChangedEvent.ChangeType.USER, userRole.getUserId()));
+        }
+        return toAjax(result);
     }
 
     /**
@@ -232,7 +251,13 @@ public class SysRoleController extends BaseController
     @PutMapping("/authUser/cancelAll")
     public AjaxResult cancelAuthUserAll(Long roleId, Long[] userIds)
     {
-        return toAjax(roleService.deleteAuthUsers(roleId, userIds));
+        int result = roleService.deleteAuthUsers(roleId, userIds);
+        if (result > 0)
+        {
+            // 发布角色权限变更事件，刷新所有拥有该角色的在线用户权限
+            eventPublisher.publishEvent(new PermissionChangedEvent(this, PermissionChangedEvent.ChangeType.ROLE, roleId));
+        }
+        return toAjax(result);
     }
 
     /**
@@ -244,7 +269,13 @@ public class SysRoleController extends BaseController
     public AjaxResult selectAuthUserAll(Long roleId, Long[] userIds)
     {
         roleService.checkRoleDataScope(roleId);
-        return toAjax(roleService.insertAuthUsers(roleId, userIds));
+        int result = roleService.insertAuthUsers(roleId, userIds);
+        if (result > 0)
+        {
+            // 发布角色权限变更事件，刷新所有拥有该角色的在线用户权限
+            eventPublisher.publishEvent(new PermissionChangedEvent(this, PermissionChangedEvent.ChangeType.ROLE, roleId));
+        }
+        return toAjax(result);
     }
 
     /**
